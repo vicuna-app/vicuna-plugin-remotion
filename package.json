@@ -1,0 +1,10 @@
+{
+  "name": "vicuna-plugin-remotion",
+  "version": "1.0.0",
+  "description": "MCP server: Remotion video projects with a live studio preview, for Vicuna Work agents",
+  "type": "module",
+  "bin": { "vicuna-remotion-mcp": "server.mjs" },
+  "files": ["server.mjs", "template"],
+  "engines": { "node": ">=20" },
+  "license": "MIT"
+}

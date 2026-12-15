@@ -1,0 +1,20 @@
+{
+  "id": "remotion",
+  "name": "Remotion Studio",
+  "version": "1.0.0",
+  "icon": "remotion.svg",
+  "description": "Code-first video editing: agents create Remotion projects, edit scenes as code, run a live studio you scrub and tweak in the Browser tab, grab frames and export MP4. The studio outlives sessions, and new sessions get the workflow automatically.",
+  "themes": [],
+  "mcpServers": [
+    {
+      "id": "studio",
+      "label": "Remotion Studio",
+      "description": "Projects in ~/remotion-videos, live studio on http://localhost:3123 (unauthenticated; share it via share_port).",
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "github:vicuna-app/vicuna-plugin-remotion#v1.0.0"],
+      "env": { "REMOTION_STUDIO_PORT": "3123" },
+      "installHint": "Needs Node.js 20+ and git on PATH."
+    }
+  ]
+}
