@@ -1,9 +1,9 @@
 {
   "id": "remotion",
   "name": "Remotion Studio",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "icon": "remotion.svg",
-  "description": "Code-first video editing: agents create Remotion projects, edit scenes as code, run a live studio you scrub and tweak in the Browser tab, grab frames and export MP4. The studio outlives sessions, and new sessions get the workflow automatically.",
+  "description": "Code-first video editing: agents create Remotion projects, edit scenes as code, run a live studio you scrub and tweak in the Browser tab, grab frames and export MP4. The studio outlives sessions, and new sessions get the workflow automatically. Bundled: no Node.js needed.",
   "themes": [],
   "mcpServers": [
     {
@@ -11,10 +11,16 @@
       "label": "Remotion Studio",
       "description": "Projects in ~/remotion-videos, live studio on http://localhost:3123 (unauthenticated; share it via share_port).",
       "type": "stdio",
-      "command": "npx",
-      "args": ["-y", "github:vicuna-app/vicuna-plugin-remotion#v1.0.0"],
-      "env": { "REMOTION_STUDIO_PORT": "3123" },
-      "installHint": "Needs Node.js 20+ and git on PATH."
+      "env": {
+        "REMOTION_STUDIO_PORT": "3123"
+      },
+      "binaries": {
+        "linux-x86_64": "remotion-mcp-linux-x86_64.gz",
+        "linux-aarch64": "remotion-mcp-linux-aarch64.gz",
+        "macos-aarch64": "remotion-mcp-macos-aarch64.gz",
+        "macos-x86_64": "remotion-mcp-macos-x86_64.gz",
+        "windows-x86_64": "remotion-mcp-windows-x86_64.exe.gz"
+      }
     }
   ]
 }

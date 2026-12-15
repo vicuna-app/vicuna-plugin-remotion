@@ -4,9 +4,11 @@ An MCP plugin that lets Vicuna Work agents make videos with [Remotion](https://w
 
 ## Install
 
-1. Have **Node.js 20+** and **git** on your PATH.
-2. Vicuna → Settings → Plugins → paste `vicuna-app/vicuna-plugin-remotion` (or install it from Explore).
-3. Approve the launch command (`npx -y github:vicuna-app/vicuna-plugin-remotion#v1.0.0`), then enable **Remotion Studio** in a Work session's MCP list.
+1. Vicuna **0.1.3** or newer.
+2. Settings → Plugins → paste `vicuna-app/vicuna-plugin-remotion` (or install it from Explore).
+3. Approve the bundled binary, then enable **Remotion Studio** in a Work session's MCP list.
+
+Nothing else to install: the plugin is a single binary with the Bun runtime built in. It installs each project's packages and runs Remotion itself, so you don't need Node.js, npm or git. Downloads happen on first use: about a minute for a new project's packages, and about 100 MB of headless Chrome before the first render (shared by all projects after that).
 
 ## Tools
 
@@ -15,7 +17,7 @@ An MCP plugin that lets Vicuna Work agents make videos with [Remotion](https://w
 | `studio_status` | Whether the studio is running, for which project, on which port |
 | `studio_start` / `studio_stop` | Start/switch/stop the studio. It runs detached, so it survives the session that started it |
 | `studio_open` / `studio_restart` | Start the last-used project (creating `my-video` if there are none) / restart the running one |
-| `new_project` | Copy the pinned starter template into `~/remotion-videos/<name>` and `npm ci` |
+| `new_project` | Write the pinned starter template into `~/remotion-videos/<name>` and install its packages |
 | `list_projects` | Projects and their rendered files |
 | `still` | Render one frame to PNG (for the agent to check its work) |
 | `render` / `render_status` | Export `out/<name>.mp4` in the background |
@@ -24,7 +26,7 @@ The server also sends the workflow as MCP instructions, so every new session alr
 
 ## Buttons
 
-On Vicuna versions with plugin MCP actions, the plugin card gets **Start & open**, **Restart** and **Stop** buttons. Start & open starts the studio and opens it in the Browser tab, no chat needed. The buttons need a Vicuna release with plugin MCP actions; plugin v1.0.x has no buttons and works on current Vicuna, where agents still get every tool.
+On Vicuna versions with plugin MCP actions, the plugin card gets **Start & open**, **Restart** and **Stop** buttons. Start & open starts the studio and opens it in the Browser tab, no chat needed. The buttons need a Vicuna release with plugin MCP actions; they arrive in plugin v1.2 once that Vicuna release is out. Until then agents still get every tool.
 
 ## Notes
 
@@ -32,5 +34,13 @@ On Vicuna versions with plugin MCP actions, the plugin card gets **Start & open*
 - Change the folder with `REMOTION_PROJECTS_DIR` and the port with `REMOTION_STUDIO_PORT` (default 3123).
 - The studio port is **unauthenticated**. Vicuna agents share it only on your tailnet via `share_port`.
 - Remotion is free for individuals and small companies; larger companies need a [company license](https://www.remotion.dev/license).
+
+## Build
+
+```sh
+BUN=/path/to/bun ./scripts/build.sh   # dist/*.gz for all five platforms
+```
+
+`scripts/gen-template.mjs` turns `template/` into `template.json`, which is embedded in the binary. Release binaries are built with Bun 1.4.5; the script fails if any asset is over Vicuna's 64 MiB download cap. `npx -y github:vicuna-app/vicuna-plugin-remotion` still runs the same server on your own Node.
 
 MIT licensed.

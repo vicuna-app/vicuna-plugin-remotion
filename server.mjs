@@ -5,16 +5,21 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
-import { fileURLToPath } from "node:url";
+import TEMPLATE_FILES from "./template.json" with { type: "json" };
 
-const VERSION = "1.0.0";
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const TEMPLATE = path.join(HERE, "template");
+const VERSION = "1.1.0";
 const ROOT = path.resolve(process.env.REMOTION_PROJECTS_DIR || path.join(os.homedir(), "remotion-videos"));
 const PORT = Number(process.env.REMOTION_STUDIO_PORT || 3123);
 const STATE = path.join(ROOT, ".studio.json");
 const isWin = process.platform === "win32";
 const npm = isWin ? "npm.cmd" : "npm";
+// Bundled release: a `bun build --compile` binary. It installs packages and runs
+// Remotion's Bun entry (remotionb) by re-running itself as bun, so users need
+// no Node, npm or git. The npx install keeps using the user's Node.
+const BUNDLED = typeof Bun !== "undefined";
+const bunEnv = () => ({ ...process.env, BUN_BE_BUN: "1" });
+const cliEntry = (d) => path.join(d, "node_modules", "@remotion", "cli", BUNDLED ? "remotionb-cli.js" : "remotion-cli.js");
+const runEnv = (extra = {}) => ({ ...(BUNDLED ? bunEnv() : process.env), ...extra });
 
 const INSTRUCTIONS = `Remotion video studio (code-first video editing with a live browser preview).
 - Projects live in ${ROOT}/<name>. Create one with new_project; list with list_projects.
@@ -38,7 +43,7 @@ function requireProject(name) {
   if (!fs.existsSync(path.join(d, "node_modules", "@remotion", "cli"))) throw new Error(`project ${name} has no node_modules; run new_project again or npm ci in ${d}`);
   return d;
 }
-const cliJs = (d) => path.join(d, "node_modules", "@remotion", "cli", "remotion-cli.js");
+const cliJs = cliEntry;
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const readState = () => { try { return JSON.parse(fs.readFileSync(STATE, "utf8")); } catch { return {}; } };
 const writeState = (s) => { fs.mkdirSync(ROOT, { recursive: true }); fs.writeFileSync(STATE, JSON.stringify(s, null, 2)); };
@@ -73,7 +78,7 @@ async function studioStart({ project }) {
   if (await ping(PORT)) throw new Error(`port ${PORT} is busy with something else; set REMOTION_STUDIO_PORT`);
   const log = path.join(d, "studio.log");
   const fd = fs.openSync(log, "w");
-  const p = spawn(process.execPath, [cliJs(d), "studio", "--port", String(PORT), "--no-open"], { cwd: d, detached: true, stdio: ["ignore", fd, fd], env: { ...process.env, BROWSER: "none" }, windowsHide: true });
+  const p = spawn(process.execPath, [cliJs(d), "studio", "--port", String(PORT), "--no-open"], { cwd: d, detached: true, stdio: ["ignore", fd, fd], env: runEnv({ BROWSER: "none" }), windowsHide: true });
   p.unref();
   writeState({ ...readState(), lastProject: project, studio: { pid: p.pid, port: PORT, project, log, started: new Date().toISOString() } });
   for (let i = 0; i < 60; i++) { await sleep(1000); if (await ping(PORT)) return studioStatus(); if (!alive(p.pid)) break; }
@@ -101,13 +106,41 @@ async function studioRestart() {
   return studioStart({ project });
 }
 
+/** Write the embedded starter template (`template.json`: relative path -> text). */
+function writeTemplate(d) {
+  for (const [rel, text] of Object.entries(TEMPLATE_FILES)) {
+    const f = path.join(d, ...rel.split("/"));
+    fs.mkdirSync(path.dirname(f), { recursive: true });
+    fs.writeFileSync(f, text);
+  }
+}
+
+/** Remotion downloads ~240 MB of headless Chrome into node_modules/.remotion
+ *  on a project's first render. Point every project at one copy per Remotion
+ *  version (the Chrome build follows it), so it downloads once. Best-effort. */
+function linkSharedBrowser(d) {
+  try {
+    const link = path.join(d, "node_modules", ".remotion");
+    if (fs.existsSync(link)) return;
+    const ver = JSON.parse(fs.readFileSync(path.join(d, "node_modules", "remotion", "package.json"), "utf8")).version;
+    const shared = path.join(ROOT, ".shared", `remotion-browser-${ver}`);
+    fs.mkdirSync(shared, { recursive: true });
+    fs.symlinkSync(shared, link, isWin ? "junction" : "dir");
+  } catch {}
+}
+
 async function newProject({ project }) {
   const d = projectDir(project);
-  if (!fs.existsSync(d)) fs.cpSync(TEMPLATE, d, { recursive: true });
+  if (!fs.existsSync(d)) writeTemplate(d);
   if (!fs.existsSync(path.join(d, "node_modules", "@remotion", "cli"))) {
-    const r = spawnSync(npm, ["ci", "--no-audit", "--no-fund", "--prefer-offline"], { cwd: d, encoding: "utf8", shell: isWin, timeout: 600000 });
-    if (r.status !== 0) throw new Error("npm ci failed:\n" + (r.stderr || r.stdout || "").slice(-2000));
+    const r = BUNDLED
+      ? spawnSync(process.execPath, ["install"], { cwd: d, encoding: "utf8", env: bunEnv(), timeout: 600000, windowsHide: true })
+      : spawnSync(npm, ["ci", "--no-audit", "--no-fund", "--prefer-offline"], { cwd: d, encoding: "utf8", shell: isWin, timeout: 600000 });
+    if (r.status !== 0) throw new Error(`${BUNDLED ? "bun install" : "npm ci"} failed:\n` + (r.stderr || r.stdout || "").slice(-2000));
+    // bun writes bun.lock; two lockfiles make Remotion warn on every start
+    if (BUNDLED) fs.rmSync(path.join(d, "package-lock.json"), { force: true });
   }
+  linkSharedBrowser(d);
   return { project, path: d, edit: path.join(d, "src", "Root.tsx"), next: "studio_start to preview" };
 }
 
@@ -124,7 +157,7 @@ function still({ project, frame }) {
   const d = requireProject(project);
   const f = Math.max(0, Math.floor(Number(frame) || 0));
   const out = path.join(d, "out", `frame-${f}.png`);
-  const r = spawnSync(process.execPath, [cliJs(d), "still", "Main", out, `--frame=${f}`], { cwd: d, encoding: "utf8", timeout: 300000 });
+  const r = spawnSync(process.execPath, [cliJs(d), "still", "Main", out, `--frame=${f}`], { cwd: d, encoding: "utf8", env: runEnv(), timeout: 600000, windowsHide: true });
   if (r.status !== 0) throw new Error("still failed:\n" + (r.stderr || r.stdout).slice(-2000));
   return { image: out, frame: f, hint: "Read the PNG to look at it, or vicuna-mcp show_image to show the user." };
 }
@@ -137,7 +170,7 @@ function render({ project, output }) {
   const out = path.join(d, "out", `${name}.mp4`); const log = path.join(d, "render.log");
   fs.mkdirSync(path.dirname(out), { recursive: true });
   const fd = fs.openSync(log, "w");
-  const p = spawn(process.execPath, [cliJs(d), "render", "Main", out], { cwd: d, detached: true, stdio: ["ignore", fd, fd], windowsHide: true });
+  const p = spawn(process.execPath, [cliJs(d), "render", "Main", out], { cwd: d, detached: true, stdio: ["ignore", fd, fd], env: runEnv(), windowsHide: true });
   p.unref();
   st.renders = { ...(st.renders || {}), [project]: { pid: p.pid, out, log, started: new Date().toISOString() } }; writeState(st);
   return { rendering: true, out, next: "poll render_status" };
