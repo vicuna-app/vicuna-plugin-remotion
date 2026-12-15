@@ -1,7 +1,7 @@
 {
   "id": "remotion",
   "name": "Remotion Studio",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "icon": "remotion.svg",
   "description": "Code-first video editing: agents create Remotion projects, edit scenes as code, run a live studio you scrub and tweak in the Browser tab, grab frames and export MP4. The studio outlives sessions, and new sessions get the workflow automatically. Bundled: no Node.js needed.",
   "themes": [],
@@ -20,7 +20,57 @@
         "macos-aarch64": "remotion-mcp-macos-aarch64.gz",
         "macos-x86_64": "remotion-mcp-macos-x86_64.gz",
         "windows-x86_64": "remotion-mcp-windows-x86_64.exe.gz"
-      }
+      },
+      "actions": [
+        {
+          "id": "open",
+          "label": "Start & open",
+          "tool": "studio_open",
+          "open": true,
+          "description": "Start the studio if needed and open it in the Browser tab"
+        },
+        {
+          "id": "restart",
+          "label": "Restart",
+          "tool": "studio_restart",
+          "open": true
+        },
+        {
+          "id": "stop",
+          "label": "Stop",
+          "tool": "studio_stop"
+        }
+      ],
+      "settings": [
+        {
+          "key": "REMOTION_STUDIO_THEME",
+          "label": "Theme",
+          "type": "select",
+          "default": "dark",
+          "description": "Studio color theme (applies live to the running studio)",
+          "options": [
+            {
+              "value": "dark",
+              "label": "Dark"
+            },
+            {
+              "value": "light",
+              "label": "Light"
+            },
+            {
+              "value": "high-contrast",
+              "label": "High contrast"
+            }
+          ]
+        },
+        {
+          "key": "REMOTION_STUDIO_ACCENT",
+          "label": "Tint",
+          "type": "color",
+          "default": "#0b84f3",
+          "description": "Accent color for buttons, sliders and timeline clips"
+        }
+      ]
     }
   ]
 }
