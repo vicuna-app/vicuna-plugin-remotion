@@ -1,0 +1,150 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  :root { color-scheme: light dark; }
+  html, body { margin: 0; background: var(--bg, #fff); color: var(--text, #222);
+    font: 13px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  header { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--border, #ddd); }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint, #aaa); flex: none; }
+  .dot.live { background: var(--ok, #2a2); }
+  .dot.err { background: var(--danger, #c33); }
+  #state { font-weight: 600; }
+  .meta { color: var(--text-dim, #777); font-size: 12px; padding: 8px 10px 0; word-break: break-all; }
+  .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 10px; }
+  .btn { font: inherit; color: var(--text, inherit); background: var(--card, transparent); border: 1px solid var(--border-2, #ccc);
+    border-radius: 6px; padding: 3px 9px; cursor: pointer; }
+  .btn:hover:not(:disabled) { background: var(--hover, rgba(127,127,127,.14)); }
+  .btn.primary, .btn.primary:hover:not(:disabled) { background: var(--accent, #3574d4); border-color: var(--accent, #3574d4); color: var(--accent-fg, #fff); font-weight: 600; }
+  .btn.primary:hover:not(:disabled) { background: var(--accent-hover, var(--accent, #3574d4)); }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .note { color: var(--text-dim, #777); font-size: 12px; padding: 0 10px 8px; white-space: pre-wrap; }
+  .note.err { color: var(--danger, #c33); }
+  code { background: var(--code-inline, rgba(127,127,127,.15)); padding: 1px 4px; border-radius: 4px; }
+</style>
+</head>
+<body>
+<header>
+  <span class="dot" id="dot"></span>
+  <span id="state">Checking…</span>
+</header>
+<div class="meta" id="meta"></div>
+<div class="row">
+  <button id="start" class="btn" type="button" disabled>Start</button>
+  <button id="stop" class="btn" type="button" disabled>Stop</button>
+</div>
+<div class="row">
+  <button id="open" class="btn primary" type="button" disabled>Open in browser</button>
+  <button id="browse" class="btn" type="button" disabled title="Runs on this host and is streamed here — works from a phone or another computer">Open in Vicuna's browser</button>
+</div>
+<div class="note" id="note"></div>
+<script>
+(() => {
+  const SERVER = "studio";
+  const $ = (id) => document.getElementById(id);
+  let seq = 0;
+  const waiting = new Map();
+  function call(method, params, timeoutMs) {
+    const id = ++seq;
+    parent.postMessage({ vicuna: 1, id, method, params: params || {} }, "*");
+    return new Promise((resolve, reject) => {
+      waiting.set(id, { resolve, reject });
+      setTimeout(() => { if (waiting.delete(id)) reject(new Error("timed out")); }, timeoutMs || 10000);
+    });
+  }
+  function applyTheme(t) {
+    if (!t || !t.vars) return;
+    for (const [k, v] of Object.entries(t.vars)) document.documentElement.style.setProperty(k, v);
+    document.documentElement.style.colorScheme = t.base === "dark" ? "dark" : "light";
+  }
+  window.addEventListener("message", (e) => {
+    if (e.source !== parent) return;
+    const d = e.data;
+    if (!d || d.vicuna !== 1) return;
+    if (d.event === "theme") return applyTheme(d.data);
+    const w = waiting.get(d.id);
+    if (!w) return;
+    waiting.delete(d.id);
+    d.error ? w.reject(new Error(d.error)) : w.resolve(d.result);
+  });
+
+  // The studio binds this host's loopback; a panel served from a loopback
+  // origin means the user's browser is on this host too, so the plain link works.
+  const onHost = ["127.0.0.1", "localhost", "[::1]", "::1"].includes(location.hostname);
+
+  let status = null;      // studio_status result, or null while unknown
+  let busy = "";          // "start" | "stop" while an action runs
+  let note = "", noteErr = false;
+
+  async function action(id, timeoutMs) {
+    const r = await call("action", { server: SERVER, action: id }, timeoutMs);
+    if (r && r.isError) throw new Error(r.content || "failed");
+    return r ? r.content : "";
+  }
+  function parse(text) { try { return JSON.parse(text); } catch { return null; } }
+  function setNote(t, err) { note = t || ""; noteErr = !!err; render(); }
+
+  function render() {
+    const up = !!(status && status.running);
+    $("dot").className = "dot" + (status === null ? "" : up ? " live" : status.error ? " err" : "");
+    $("state").textContent = busy === "start" ? "Starting…" : busy === "stop" ? "Stopping…"
+      : status === null ? "Checking…" : status.error ? "Unavailable" : up ? "Running" : "Stopped";
+    $("meta").innerHTML = "";
+    if (up) {
+      $("meta").append("Project ", Object.assign(document.createElement("code"), { textContent: status.project }),
+        " on ", Object.assign(document.createElement("code"), { textContent: status.url }));
+    } else if (status && status.projectsDir) {
+      $("meta").append("Projects in ", Object.assign(document.createElement("code"), { textContent: status.projectsDir }));
+    }
+    const known = status !== null && !status.error;
+    $("start").disabled = !!busy || !known || up;
+    $("stop").disabled = !!busy || !known || !up;
+    $("open").disabled = !!busy || !up || !onHost;
+    $("open").title = onHost ? "" : "The studio listens on the Vicuna host only; use Open in Vicuna's browser from this device.";
+    $("browse").disabled = !!busy || !up;
+    $("note").textContent = note || (status && status.error ? status.error : "");
+    $("note").className = "note" + (noteErr || (status && status.error && !note) ? " err" : "");
+  }
+
+  async function refresh() {
+    if (busy) return;
+    try {
+      const s = parse(await action("status", 15000));
+      status = s && typeof s === "object" ? s : { error: "Unexpected status reply" };
+    } catch (e) {
+      status = { error: String(e.message || e) };
+    }
+    render();
+  }
+
+  async function run(kind, id, timeoutMs) {
+    busy = kind; setNote("");
+    try { await action(id, timeoutMs); }
+    catch (e) { setNote(String(e.message || e), true); }
+    busy = "";
+    await refresh();
+  }
+
+  $("start").addEventListener("click", () => run("start", "start", 120000));
+  $("stop").addEventListener("click", () => run("stop", "stop", 20000));
+  $("open").addEventListener("click", async () => {
+    let ok = false;
+    try { ok = await call("open", { url: status.url }, 4000); } catch {}
+    setNote(ok ? "" : "Could not open your browser.", !ok);
+  });
+  $("browse").addEventListener("click", async () => {
+    let ok = false;
+    try { ok = await call("browse", { url: status.url }, 8000); } catch {}
+    setNote(ok ? "" : "This Vicuna build cannot open its own browser tab yet.", !ok);
+  });
+
+  call("getTheme").then(applyTheme).catch(() => {});
+  render();
+  refresh();
+  setInterval(() => { if (!document.hidden) refresh(); }, 5000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
+})();
+</script>
+</body>
+</html>
