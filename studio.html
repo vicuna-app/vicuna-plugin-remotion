@@ -21,6 +21,12 @@
   .btn:disabled { opacity: .5; cursor: default; }
   .note { color: var(--text-dim, #777); font-size: 12px; padding: 0 10px 8px; white-space: pre-wrap; }
   .note.err { color: var(--danger, #c33); }
+  .look { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; border-top: 1px solid var(--border, #ddd); }
+  .look label { display: inline-flex; align-items: center; gap: 6px; color: var(--text-dim, #777); font-size: 12px; }
+  .look select { background: var(--card, transparent); color: var(--text, inherit); border: 1px solid var(--border-2, #ccc);
+    border-radius: 6px; padding: 3px 6px; font: inherit; }
+  .look input[type=color] { width: 32px; height: 24px; padding: 0 2px; border: 1px solid var(--border-2, #ccc); border-radius: 6px; background: var(--card, transparent); cursor: pointer; }
+  .look :disabled { opacity: .5; cursor: default; }
   code { background: var(--code-inline, rgba(127,127,127,.15)); padding: 1px 4px; border-radius: 4px; }
 </style>
 </head>
@@ -39,6 +45,11 @@
   <button id="browse" class="btn" type="button" disabled title="Runs on this host and is streamed here — works from a phone or another computer">Open in Vicuna's browser</button>
 </div>
 <div class="note" id="note"></div>
+<div class="look" id="look" hidden>
+  <label>Theme <select id="theme"></select></label>
+  <label>Tint <input id="tint" type="color"></label>
+  <button id="tintReset" class="btn" type="button" title="Back to the default tint">Reset</button>
+</div>
 <script>
 (() => {
   const SERVER = "studio";
@@ -126,6 +137,50 @@
     await refresh();
   }
 
+  // Theme + Tint: the plugin's declared settings, same as Settings → Plugins →
+  // Configure. Saving respawns the server, which rethemes a running studio.
+  const THEME_KEY = "REMOTION_STUDIO_THEME", TINT_KEY = "REMOTION_STUDIO_ACCENT";
+  let settings = [];
+  const setting = (k) => settings.find((x) => x.key === k);
+  function renderLook() {
+    const th = setting(THEME_KEY), tn = setting(TINT_KEY);
+    $("look").hidden = !th && !tn;
+    if (th) {
+      const sel = $("theme");
+      if (sel.options.length !== (th.options || []).length) {
+        sel.innerHTML = "";
+        for (const o of th.options || []) sel.append(new Option(o.label, o.value));
+      }
+      sel.value = th.value || th.default || "";
+    }
+    $("theme").parentElement.hidden = !th;
+    if (tn) $("tint").value = /^#[0-9a-f]{6}$/i.test(tn.value || "") ? tn.value : (tn.default || "#0b84f3");
+    $("tint").parentElement.hidden = $("tintReset").hidden = !tn;
+    $("tintReset").disabled = !tn || !tn.value || (tn.value || "").toLowerCase() === (tn.default || "").toLowerCase();
+  }
+  async function loadSettings() {
+    try { const r = await call("settings.get", { server: SERVER }, 8000); settings = Array.isArray(r) ? r : []; }
+    catch { settings = []; }
+    renderLook();
+  }
+  let saving = Promise.resolve();
+  function save(key, value) {
+    saving = saving.then(async () => {
+      for (const el of [$("theme"), $("tint"), $("tintReset")]) el.disabled = true;
+      try {
+        const r = await call("settings.set", { server: SERVER, key, value }, 20000);
+        if (Array.isArray(r)) settings = r;
+        if (note && noteErr) setNote("");
+      } catch (e) { setNote(String(e.message || e), true); await loadSettings(); }
+      for (const el of [$("theme"), $("tint")]) el.disabled = false;
+      renderLook();
+    });
+  }
+  $("theme").addEventListener("change", (e) => save(THEME_KEY, e.target.value));
+  // the picker fires input while dragging; save once it is committed
+  $("tint").addEventListener("change", (e) => save(TINT_KEY, e.target.value.toLowerCase()));
+  $("tintReset").addEventListener("click", () => save(TINT_KEY, ""));
+
   $("start").addEventListener("click", () => run("start", "start", 120000));
   $("stop").addEventListener("click", () => run("stop", "stop", 20000));
   $("open").addEventListener("click", async () => {
@@ -142,6 +197,7 @@
   call("getTheme").then(applyTheme).catch(() => {});
   render();
   refresh();
+  loadSettings();
   setInterval(() => { if (!document.hidden) refresh(); }, 5000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refresh(); });
 })();
