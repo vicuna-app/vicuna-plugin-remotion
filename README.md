@@ -36,7 +36,9 @@ Side panel **Remotion Studio** (side panel `+`, or the plugin's chip in Settings
 - **Open in browser**: opens `http://localhost:3123/Main` in your own browser. Enabled only when you use Vicuna on the host itself, since the studio listens on the host's loopback.
 - **Open in Vicuna's browser**: opens the studio in the Browser tab, which runs on the host and is streamed to you, so it works from another device too.
 
-The panel polls the `status` action every 5 s while visible. It needs a Vicuna build whose panel bridge has the `action` method; older builds show "Unavailable" with the reason.
+- **Theme** and **Tint**: the same settings as Settings → Plugins → Configure. A change applies live to a running studio; **Reset** returns the tint to the default.
+
+The panel polls the `status` action every 5 s while visible. It needs a Vicuna build whose panel bridge has the `action` and `settings.*` methods; older builds show "Unavailable" with the reason.
 
 ## Notes
 
