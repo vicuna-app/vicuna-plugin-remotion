@@ -1,6 +1,6 @@
 {
   "name": "vicuna-plugin-remotion",
-  "version": "1.3.0",
+  "version": "1.3.1",
   "description": "MCP server: Remotion video projects with a live studio preview, for Vicuna Work agents",
   "type": "module",
   "bin": {
