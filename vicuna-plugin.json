@@ -1,7 +1,7 @@
 {
   "id": "remotion",
   "name": "Remotion Studio",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "icon": "remotion.svg",
   "description": "Code-first video editing: agents create Remotion projects, edit scenes as code, run a live studio you scrub and tweak in the Browser tab, grab frames and export MP4. The studio outlives sessions, and new sessions get the workflow automatically. Bundled: no Node.js needed.",
   "themes": [],
@@ -30,6 +30,13 @@
           "description": "Start the studio if needed and open it in the Browser tab"
         },
         {
+          "id": "start",
+          "label": "Start",
+          "tool": "studio_open",
+          "open": false,
+          "description": "Start the studio in the background without opening it"
+        },
+        {
           "id": "restart",
           "label": "Restart",
           "tool": "studio_restart",
@@ -39,6 +46,13 @@
           "id": "stop",
           "label": "Stop",
           "tool": "studio_stop"
+        },
+        {
+          "id": "status",
+          "label": "Status",
+          "tool": "studio_status",
+          "open": false,
+          "description": "Is the studio running, and where"
         }
       ],
       "settings": [
@@ -71,6 +85,14 @@
           "description": "Accent color for buttons, sliders and timeline clips"
         }
       ]
+    }
+  ],
+  "panels": [
+    {
+      "id": "studio",
+      "title": "Remotion Studio",
+      "icon": "remotion.svg",
+      "entry": "studio.html"
     }
   ]
 }
