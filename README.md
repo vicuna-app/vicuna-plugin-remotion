@@ -43,4 +43,8 @@ BUN=/path/to/bun ./scripts/build.sh   # dist/*.gz for all five platforms
 
 `scripts/gen-template.mjs` turns `template/` into `template.json`, which is embedded in the binary. Release binaries are built with Bun 1.4.5; the script fails if any asset is over Vicuna's 64 MiB download cap. `npx -y github:vicuna-app/vicuna-plugin-remotion` still runs the same server on your own Node.
 
+### Releasing
+
+Bump `version` in both `vicuna-plugin.json` and `package.json`, merge to `main`, then run **Actions → Release → Run workflow** (optionally with release notes). It builds the five binaries with Bun 1.4.5 and publishes `v<version>` with the binaries, manifest, icon and panel files, which is what Explore installs. Pushing a `v*` tag does the same. It refuses to run if the versions disagree or the release already exists.
+
 MIT licensed.

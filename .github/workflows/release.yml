@@ -1,0 +1,63 @@
+name: Release
+
+# Run from Actions → Release → "Run workflow" on main (or push a v* tag).
+# The version comes from vicuna-plugin.json; the tag v<version> is created
+# by the release, and the run fails if that release already exists.
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: Release notes (optional; defaults to generated notes)
+        required: false
+        type: string
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read and check version
+        id: v
+        run: |
+          V=$(jq -r .version vicuna-plugin.json)
+          P=$(jq -r .version package.json)
+          [ "$V" = "$P" ] || { echo "::error::vicuna-plugin.json ($V) and package.json ($P) disagree"; exit 1; }
+          TAG="v$V"
+          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "${GITHUB_REF_NAME}" != "$TAG" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match manifest version $V"; exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "::error::release $TAG already exists; bump the version in vicuna-plugin.json and package.json"; exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+
+      - name: Build binaries (all five platforms)
+        run: BUN=bun ./scripts/build.sh
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.v.outputs.tag }}
+          NOTES: ${{ inputs.notes }}
+        run: |
+          cp vicuna-plugin.json remotion.svg dist/
+          for f in $(jq -r '.panels[]?.entry' vicuna-plugin.json); do cp "$f" dist/; done
+          ls -l dist
+          if [ -n "$NOTES" ]; then set -- --notes "$NOTES"; else set -- --generate-notes; fi
+          gh release create "$TAG" dist/* --target "$GITHUB_SHA" --title "$TAG" "$@"
