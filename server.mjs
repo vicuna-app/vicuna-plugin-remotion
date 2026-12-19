@@ -5,9 +5,10 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import http from "node:http";
+import net from "node:net";
 import TEMPLATE_FILES from "./template.json" with { type: "json" };
 
-const VERSION = "1.4.0";
+const VERSION = "1.4.1";
 const ROOT = path.resolve(process.env.REMOTION_PROJECTS_DIR || path.join(os.homedir(), "remotion-videos"));
 const PORT = Number(process.env.REMOTION_STUDIO_PORT || 3123);
 const STATE = path.join(ROOT, ".studio.json");
@@ -171,7 +172,19 @@ const ping = (port) => new Promise((res) => {
   r.on("error", () => res(false)); r.on("timeout", () => { r.destroy(); res(false); });
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-function kill(pid) { try { isWin ? spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"]) : process.kill(-pid, "SIGTERM"); } catch { try { process.kill(pid); } catch {} } }
+function kill(pid, signal = "SIGTERM") { try { isWin ? spawnSync("taskkill", ["/pid", String(pid), "/T", "/F"]) : process.kill(-pid, signal); } catch { try { process.kill(pid, signal); } catch {} } }
+// A loopback ping misses listeners bound to a specific non-loopback address
+// (e.g. a Tailscale share on the tailnet IP), which still block Remotion's
+// all-interfaces bind. Probe-bind instead, on both families.
+const bindable = (host, port) => new Promise((res) => {
+  const srv = net.createServer();
+  srv.once("error", () => res(false));
+  srv.listen({ host, port }, () => srv.close(() => res(true)));
+});
+async function pickPort() {
+  for (let p = PORT; p < PORT + 20; p++) if ((await bindable("0.0.0.0", p)) && (await bindable("::", p))) return p;
+  throw new Error(`no free studio port in ${PORT}-${PORT + 19}; set REMOTION_STUDIO_PORT`);
+}
 const tail = (f, n = 15) => { try { return fs.readFileSync(f, "utf8").split("\n").slice(-n).join("\n"); } catch { return ""; } };
 
 // ---------- tools ----------
@@ -192,9 +205,14 @@ async function studioStop() {
   const st = readState();
   if (st.studio && alive(st.studio.pid)) {
     kill(st.studio.pid);
-    // SIGTERM is asynchronous: wait before attempting to bind the next studio.
-    for (let i = 0; i < 100 && await ping(st.studio.port); i++) await sleep(100);
-    if (await ping(st.studio.port)) throw new Error("studio is still stopping; try again shortly");
+    // SIGTERM is asynchronous: give it a few seconds, then escalate. If the
+    // port is somehow still held afterwards, the next start picks another
+    // port instead of failing.
+    for (let i = 0; i < 50 && await ping(st.studio.port); i++) await sleep(100);
+    if (await ping(st.studio.port)) {
+      kill(st.studio.pid, "SIGKILL");
+      for (let i = 0; i < 30 && await ping(st.studio.port); i++) await sleep(100);
+    }
   }
   delete st.studio; writeState(st);
   return "stopped";
@@ -205,14 +223,14 @@ async function studioStart({ project }) {
   const cur = await studioStatus();
   if (cur.running && cur.project === project) { applyTheme(d); return cur; }
   await studioStop();
-  if (await ping(PORT)) throw new Error(`port ${PORT} is busy with something else; set REMOTION_STUDIO_PORT`);
+  const port = await pickPort();
   applyTheme(d);
   const log = path.join(d, "studio.log");
   const fd = fs.openSync(log, "w");
-  const p = spawn(process.execPath, [cliJs(d), "studio", "--port", String(PORT), "--no-open"], { cwd: d, detached: true, stdio: ["ignore", fd, fd], env: runEnv({ BROWSER: "none" }), windowsHide: true });
+  const p = spawn(process.execPath, [cliJs(d), "studio", "--port", String(port), "--no-open"], { cwd: d, detached: true, stdio: ["ignore", fd, fd], env: runEnv({ BROWSER: "none" }), windowsHide: true });
   p.unref();
-  writeState({ ...readState(), lastProject: project, studio: { pid: p.pid, port: PORT, project, log, started: new Date().toISOString() } });
-  for (let i = 0; i < 60; i++) { await sleep(1000); if (await ping(PORT)) return studioStatus(); if (!alive(p.pid)) break; }
+  writeState({ ...readState(), lastProject: project, studio: { pid: p.pid, port, project, log, started: new Date().toISOString() } });
+  for (let i = 0; i < 60; i++) { await sleep(1000); if (await ping(port)) return studioStatus(); if (!alive(p.pid)) break; }
   throw new Error("studio did not come up:\n" + tail(log));
 }
 

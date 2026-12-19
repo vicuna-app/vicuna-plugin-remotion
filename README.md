@@ -45,7 +45,7 @@ The panel polls the `status` action every 5 s while visible. It needs a Vicuna b
 
 - Scenes are the inline `defaultProps` in `src/Root.tsx`. Edit them in the studio's right panel and press **Save** to write them back to code.
 - Change the folder with `REMOTION_PROJECTS_DIR` and the port with `REMOTION_STUDIO_PORT` (default 3123).
-- If a Tailscale share already occupies the studio port, stop that share before starting or switching projects, then share it again afterward. Remotion binds all interfaces, so an existing share on the same port can prevent its restart.
+- If another listener already occupies the studio port (e.g. a Tailscale share), the studio starts on the next free port instead and Status shows the actual URL — re-share that port if you use the tailnet link.
 - The studio port is **unauthenticated**. Vicuna agents share it only on your tailnet via `share_port`.
 - Remotion is free for individuals and small companies; larger companies need a [company license](https://www.remotion.dev/license).
 

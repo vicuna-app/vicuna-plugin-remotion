@@ -1,7 +1,7 @@
 {
   "id": "remotion",
   "name": "Remotion Studio",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "icon": "remotion.svg",
   "description": "Code-first video editing: agents create Remotion projects, edit scenes as code, run a live studio you scrub and tweak in the Browser tab, grab frames and export MP4. The studio outlives sessions, and new sessions get the workflow automatically. Bundled: no Node.js needed.",
   "themes": [],
