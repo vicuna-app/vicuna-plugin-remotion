@@ -26,13 +26,14 @@ The server also sends the workflow as MCP instructions, so every new session alr
 
 ## Buttons
 
-On Vicuna versions with plugin MCP actions, the plugin card gets **Start & open**, **Start**, **Restart**, **Stop** and **Status** buttons. Start & open starts the studio and opens it in the Browser tab, no chat needed. Until then agents still get every tool.
+On Vicuna versions with plugin MCP actions, the plugin card gets **Start & open**, **Start**, **Restart**, **Switch project**, **Stop** and **Status** buttons. Start & open starts the studio and opens it in the Browser tab, no chat needed. Until then agents still get every tool.
 
 ## Panel
 
 Side panel **Remotion Studio** (side panel `+`, or the plugin's chip in Settings → Plugins) shows whether the studio is running, which project and URL, and has:
 
-- **Start** / **Stop**: enabled according to the studio's state (Start only when stopped, Stop only when running). Start reuses the last project, else the newest, else creates `my-video`.
+- **Project**: choose an existing project. While running, switching automatically restarts the studio in the selected project directory, keeping the same URL. While stopped, the selection is used by **Start**.
+- **Start** / **Stop**: enabled according to the studio's state. Start opens the selected project, or creates `my-video` when no projects exist.
 - **Open in browser**: opens `http://localhost:3123/Main` in your own browser. Enabled only when you use Vicuna on the host itself, since the studio listens on the host's loopback.
 - **Open in Vicuna's browser**: opens the studio in the Browser tab, which runs on the host and is streamed to you, so it works from another device too.
 
@@ -44,6 +45,7 @@ The panel polls the `status` action every 5 s while visible. It needs a Vicuna b
 
 - Scenes are the inline `defaultProps` in `src/Root.tsx`. Edit them in the studio's right panel and press **Save** to write them back to code.
 - Change the folder with `REMOTION_PROJECTS_DIR` and the port with `REMOTION_STUDIO_PORT` (default 3123).
+- If a Tailscale share already occupies the studio port, stop that share before starting or switching projects, then share it again afterward. Remotion binds all interfaces, so an existing share on the same port can prevent its restart.
 - The studio port is **unauthenticated**. Vicuna agents share it only on your tailnet via `share_port`.
 - Remotion is free for individuals and small companies; larger companies need a [company license](https://www.remotion.dev/license).
 

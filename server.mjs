@@ -7,7 +7,7 @@ import path from "node:path";
 import http from "node:http";
 import TEMPLATE_FILES from "./template.json" with { type: "json" };
 
-const VERSION = "1.2.0";
+const VERSION = "1.4.0";
 const ROOT = path.resolve(process.env.REMOTION_PROJECTS_DIR || path.join(os.homedir(), "remotion-videos"));
 const PORT = Number(process.env.REMOTION_STUDIO_PORT || 3123);
 const STATE = path.join(ROOT, ".studio.json");
@@ -176,15 +176,26 @@ const tail = (f, n = 15) => { try { return fs.readFileSync(f, "utf8").split("\n"
 
 // ---------- tools ----------
 async function studioStatus() {
+  const all = await studioStatusOnly();
+  let projects = [];
+  try { projects = listProjects().projects.map((p) => p.name).sort(); } catch {}
+  return { ...all, lastProject: readState().lastProject, projects };
+}
+async function studioStatusOnly() {
   const s = readState().studio;
-  if (!s) return { running: false, projectsDir: ROOT };
+  if (!s) return { running: false, projectsDir: ROOT, lastProject: readState().lastProject };
   const up = alive(s.pid) && (await ping(s.port));
   return { running: up, project: s.project, port: s.port, url: `http://localhost:${s.port}/Main`, path: path.join(ROOT, s.project), log: s.log, ...(up ? {} : { lastLog: tail(s.log, 8) }), next: up ? "call vicuna-mcp share_port with this port to give the user a tailnet URL" : "studio_start to launch" };
 }
 
 async function studioStop() {
   const st = readState();
-  if (st.studio && alive(st.studio.pid)) kill(st.studio.pid);
+  if (st.studio && alive(st.studio.pid)) {
+    kill(st.studio.pid);
+    // SIGTERM is asynchronous: wait before attempting to bind the next studio.
+    for (let i = 0; i < 100 && await ping(st.studio.port); i++) await sleep(100);
+    if (await ping(st.studio.port)) throw new Error("studio is still stopping; try again shortly");
+  }
   delete st.studio; writeState(st);
   return "stopped";
 }
@@ -223,6 +234,25 @@ async function studioRestart() {
   const project = readState().studio?.project || defaultProject();
   if (!project) throw new Error("no project yet; use Start & open");
   await studioStop();
+  return studioStart({ project });
+}
+
+// Panel project switch: panels can't pass arguments to actions, so the panel
+// writes its pick to plugin storage (`switchTo` in <plugin dir>/data.json) and
+// presses the argument-less `switch` action. Remotion's studio serves one
+// project (its cwd), so switching restarts it on the picked project.
+function pluginDataFiles() {
+  const out = [];
+  if (BUNDLED) out.push(path.join(path.dirname(path.dirname(process.execPath)), "data.json"));
+  out.push(path.join(process.env.VICUNA_PLUGINS_DIR || path.join(os.homedir(), "vicuna", "plugins"), "remotion", "data.json"));
+  return out;
+}
+async function studioSwitch() {
+  let project;
+  for (const f of pluginDataFiles()) {
+    try { const v = JSON.parse(fs.readFileSync(f, "utf8")).switchTo; if (typeof v === "string") { project = v; break; } } catch {}
+  }
+  if (!project) throw new Error("no project picked; use studio_start(project)");
   return studioStart({ project });
 }
 
@@ -312,6 +342,7 @@ const TOOLS = {
   studio_start: { d: "Start (or switch) the live studio for a project. Runs independently of this session. Then share_port the returned port.", s: P, f: studioStart },
   studio_open: { d: "Make sure the studio is running (the running or last-used project; creates my-video if there are none) and return its URL.", s: { type: "object", properties: {} }, f: studioOpen },
   studio_restart: { d: "Restart the studio on its current project (e.g. after a crash or dependency change).", s: { type: "object", properties: {} }, f: studioRestart },
+  studio_switch: { d: "Panel button: start/switch the studio to the project picked in the Remotion panel. Agents should use studio_start(project).", s: { type: "object", properties: {} }, f: studioSwitch },
   studio_stop: { d: "Stop the studio.", s: { type: "object", properties: {} }, f: studioStop },
   list_projects: { d: "List video projects and their rendered outputs.", s: { type: "object", properties: {} }, f: listProjects },
   new_project: { d: "Create a project from the pinned starter template (4 demo scenes) and install dependencies. Idempotent.", s: P, f: newProject },

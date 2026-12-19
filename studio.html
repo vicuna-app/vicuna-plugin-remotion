@@ -26,7 +26,12 @@
   .look select { background: var(--card, transparent); color: var(--text, inherit); border: 1px solid var(--border-2, #ccc);
     border-radius: 6px; padding: 3px 6px; font: inherit; }
   .look input[type=color] { width: 32px; height: 24px; padding: 0 2px; border: 1px solid var(--border-2, #ccc); border-radius: 6px; background: var(--card, transparent); cursor: pointer; }
-  .look :disabled { opacity: .5; cursor: default; }
+  .proj { display: flex; align-items: center; gap: 6px; padding: 8px 10px 0; color: var(--text-dim, #777); font-size: 12px; }
+  .proj select, .look select { background: var(--card, transparent); color: var(--text, inherit); border: 1px solid var(--border-2, #ccc);
+    border-radius: 6px; padding: 3px 6px; font: inherit; }
+  .proj[hidden] { display: none; }
+  .proj select { min-width: 0; max-width: 100%; flex: 1; }
+  .proj :disabled, .look :disabled { opacity: .5; cursor: default; }
   code { background: var(--code-inline, rgba(127,127,127,.15)); padding: 1px 4px; border-radius: 4px; }
 </style>
 </head>
@@ -36,6 +41,7 @@
   <span id="state">Checking…</span>
 </header>
 <div class="meta" id="meta"></div>
+<label class="proj" id="projRow" hidden>Project <select id="project" title="Switching restarts the studio on that project"></select></label>
 <div class="row">
   <button id="start" class="btn" type="button" disabled>Start</button>
   <button id="stop" class="btn" type="button" disabled>Stop</button>
@@ -87,6 +93,7 @@
   let status = null;      // studio_status result, or null while unknown
   let busy = "";          // "start" | "stop" while an action runs
   let note = "", noteErr = false;
+  let picked = "";        // project chosen in the dropdown while stopped
 
   async function action(id, timeoutMs) {
     const r = await call("action", { server: SERVER, action: id }, timeoutMs);
@@ -99,7 +106,7 @@
   function render() {
     const up = !!(status && status.running);
     $("dot").className = "dot" + (status === null ? "" : up ? " live" : status.error ? " err" : "");
-    $("state").textContent = busy === "start" ? "Starting…" : busy === "stop" ? "Stopping…"
+    $("state").textContent = busy === "start" ? "Starting…" : busy === "stop" ? "Stopping…" : busy === "switch" ? "Switching…"
       : status === null ? "Checking…" : status.error ? "Unavailable" : up ? "Running" : "Stopped";
     $("meta").innerHTML = "";
     if (up) {
@@ -109,6 +116,16 @@
       $("meta").append("Projects in ", Object.assign(document.createElement("code"), { textContent: status.projectsDir }));
     }
     const known = status !== null && !status.error;
+    const projects = (status && Array.isArray(status.projects)) ? status.projects : [];
+    const sel = $("project");
+    if ([...sel.options].map((o) => o.value).join("\n") !== projects.join("\n")) {
+      sel.innerHTML = "";
+      for (const n of projects) sel.append(new Option(n, n));
+    }
+    const current = up ? status.project : (picked || (status && (status.lastProject || status.project)) || "");
+    if (!sel.matches(":focus") || up) sel.value = projects.includes(current) ? current : (projects[0] || "");
+    $("projRow").hidden = !known || projects.length === 0;
+    sel.disabled = !!busy;
     $("start").disabled = !!busy || !known || up;
     $("stop").disabled = !!busy || !known || !up;
     $("open").disabled = !!busy || !up || !onHost;
@@ -181,7 +198,29 @@
   $("tint").addEventListener("change", (e) => save(TINT_KEY, e.target.value.toLowerCase()));
   $("tintReset").addEventListener("click", () => save(TINT_KEY, ""));
 
-  $("start").addEventListener("click", () => run("start", "start", 120000));
+  // Panels can't pass action arguments: the pick goes to plugin storage and the
+  // argument-less `switch` action reads it. The studio serves one project, so
+  // switching restarts it there.
+  async function switchTo(project) {
+    picked = project;
+    busy = status && status.running ? "switch" : "start"; setNote("");
+    try {
+      await call("storage.set", { key: "switchTo", value: project }, 8000);
+      await action("switch", 180000);
+      picked = "";
+    } catch (e) { setNote(String(e.message || e), true); }
+    busy = "";
+    await refresh();
+  }
+  $("project").addEventListener("change", (e) => {
+    const v = e.target.value;
+    if (status && status.running) { if (v && v !== status.project) switchTo(v); }
+    else { picked = v; render(); }
+  });
+  $("start").addEventListener("click", () => {
+    const v = $("project").value;
+    if (v) switchTo(v); else run("start", "start", 120000);
+  });
   $("stop").addEventListener("click", () => run("stop", "stop", 20000));
   $("open").addEventListener("click", async () => {
     let ok = false;
